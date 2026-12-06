@@ -37,7 +37,7 @@
     return { state: st, t: t, d: d, id: vd.video_id || "", title: vd.title || "", author: vd.author || "" };
   }
   function vars(o) {
-    var v = { autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0,
+    var v = { autoplay: 1, controls: 0, disablekb: q.get("kb") === "1" ? 0 : 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0,
               origin: location.origin };
     if (o.t) v.start = Math.floor(+o.t) || 0;
     if (o.list) { v.listType = "playlist"; v.list = o.list; }
@@ -58,6 +58,8 @@
       case "volume": player.setVolume(Math.max(0, Math.min(100, +c.value || 0))); break;
       case "mute": player.mute(); break;
       case "unmute": player.unMute(); break;
+      case "focus": try { player.getIframe().focus(); } catch (e) {} break;
+      case "blur": try { player.getIframe().blur(); window.blur(); } catch (e) {} break;
       case "info": break;
     }
     var i = info(); i.ev = "info"; i.cmd = c.cmd; post(i);
