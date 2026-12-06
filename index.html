@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>couch-tv mini player</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #p { position: absolute; inset: 0; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div id="p"></div>
+<script>
+// Mini player for the couch-tv home (Samsung build). The home runs from local files, so YouTube's
+// embedded player refuses it (error 153: no Referer). The home opens this page in an iframe instead:
+// this page is on https, so YouTube sees a real site, and it drives the player for the home.
+// Talks to the home with postMessage, JSON strings:
+//   home -> page   {dst:"couch-yt", cmd:"load"|"play"|"pause"|"toggle"|"next"|"prev"|"seek"|"volume"|"mute"|"unmute", ...}
+//   page -> home   {src:"couch-yt", ev:"ready"|"state"|"time"|"error", ...}
+// No data about the viewer is kept here: nothing is stored, nothing is sent anywhere but YouTube.
+(function () {
+  "use strict";
+  var q = new URLSearchParams(location.search);
+  var player = null, ready = false, queue = [];
+
+  function post(m) {
+    m.src = "couch-yt";
+    try { parent.postMessage(JSON.stringify(m), "*"); } catch (e) {}
+  }
+  function info() {
+    var vd = {};
+    try { vd = player.getVideoData() || {}; } catch (e) {}
+    var t = 0, d = 0, st = -1;
+    try { t = player.getCurrentTime() || 0; d = player.getDuration() || 0; st = player.getPlayerState(); } catch (e) {}
+    return { state: st, t: t, d: d, id: vd.video_id || "", title: vd.title || "", author: vd.author || "" };
+  }
+  function vars(o) {
+    var v = { autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0,
+              origin: location.origin };
+    if (o.t) v.start = Math.floor(+o.t) || 0;
+    if (o.list) { v.listType = "playlist"; v.list = o.list; }
+    return v;
+  }
+  function run(c) {
+    switch (c.cmd) {
+      case "load":
+        if (c.list && !c.v) player.loadPlaylist({ list: c.list, listType: "playlist", index: +c.index || 0, startSeconds: +c.t || 0 });
+        else if (c.v) player.loadVideoById({ videoId: c.v, startSeconds: +c.t || 0 });
+        break;
+      case "play": player.playVideo(); break;
+      case "pause": player.pauseVideo(); break;
+      case "toggle": if (player.getPlayerState() === 1) player.pauseVideo(); else player.playVideo(); break;
+      case "next": player.nextVideo(); break;
+      case "prev": player.previousVideo(); break;
+      case "seek": player.seekTo(+c.t || 0, true); break;
+      case "volume": player.setVolume(Math.max(0, Math.min(100, +c.value || 0))); break;
+      case "mute": player.mute(); break;
+      case "unmute": player.unMute(); break;
+      case "info": break;
+    }
+    var i = info(); i.ev = "info"; i.cmd = c.cmd; post(i);
+  }
+
+  window.addEventListener("message", function (e) {
+    var c = e.data;
+    if (typeof c === "string") { try { c = JSON.parse(c); } catch (x) { return; } }
+    if (!c || c.dst !== "couch-yt" || !c.cmd) return;
+    if (ready) run(c); else queue.push(c);
+  });
+
+  window.onYouTubeIframeAPIReady = function () {
+    var first = { v: q.get("v") || "", t: q.get("t") || 0, list: q.get("list") || "" };
+    var opts = {
+      width: "100%", height: "100%",
+      playerVars: vars(first),
+      events: {
+        onReady: function () {
+          ready = true;
+          try { player.unMute(); player.setVolume(100); } catch (e) {}
+          var i = info(); i.ev = "ready"; post(i);
+          queue.splice(0).forEach(run);
+        },
+        onStateChange: function (e) { var i = info(); i.ev = "state"; i.state = e.data; post(i); },
+        onError: function (e) { post({ ev: "error", code: e.data }); }
+      }
+    };
+    if (first.v) opts.videoId = first.v;
+    player = new YT.Player("p", opts);
+  };
+
+  var tag = document.createElement("script");
+  tag.src = "https://www.youtube.com/iframe_api";
+  tag.onerror = function () { post({ ev: "error", code: "api-load" }); };
+  document.head.appendChild(tag);
+
+  // while playing, the time once a second, so the home can show progress and resume at the same point
+  setInterval(function () {
+    if (!ready) return;
+    var i = info();
+    if (i.state === 1) { i.ev = "time"; post(i); }
+  }, 1000);
+})();
+</script>
+</body>
+</html>
