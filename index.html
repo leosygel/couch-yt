@@ -36,8 +36,15 @@
     try { t = player.getCurrentTime() || 0; d = player.getDuration() || 0; st = player.getPlayerState(); } catch (e) {}
     return { state: st, t: t, d: d, id: vd.video_id || "", title: vd.title || "", author: vd.author || "" };
   }
+  // No captions: YouTube turns them on by itself in the embed (seen on the TV), unlike in its app.
+  // Captions are a module of the player: switch its track off and unload it whenever it comes back.
+  function noCaptions() {
+    try { player.setOption("captions", "track", {}); } catch (e) {}
+    try { player.unloadModule("captions"); } catch (e) {}
+    try { player.unloadModule("cc"); } catch (e) {}
+  }
   function vars(o) {
-    var v = { autoplay: 1, controls: 0, disablekb: q.get("kb") === "1" ? 0 : 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0,
+    var v = { autoplay: 1, controls: 0, cc_load_policy: 0, disablekb: q.get("kb") === "1" ? 0 : 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0,
               origin: location.origin };
     if (o.t) v.start = Math.floor(+o.t) || 0;
     if (o.list) { v.listType = "playlist"; v.list = o.list; }
@@ -81,10 +88,12 @@
         onReady: function () {
           ready = true;
           try { player.unMute(); player.setVolume(100); } catch (e) {}
+          noCaptions();
           var i = info(); i.ev = "ready"; post(i);
           queue.splice(0).forEach(run);
         },
-        onStateChange: function (e) { var i = info(); i.ev = "state"; i.state = e.data; post(i); },
+        onStateChange: function (e) { if (e.data === 1 || e.data === -1) noCaptions(); var i = info(); i.ev = "state"; i.state = e.data; post(i); },
+        onApiChange: function () { noCaptions(); },
         onError: function (e) { post({ ev: "error", code: e.data }); }
       }
     };
