@@ -50,7 +50,8 @@
 
   if (q.get("code") || q.get("error")) {
     // back from Spotify
-    var st = (q.get("state") || "").split("."), addr = tvAddr(st[0]), nonce = st[1] || "";
+    // the address has dots of its own: <a.b.c.d:port>.<nonce>
+    var st = /^([\d.]+:\d+)\.([\w-]+)$/.exec(q.get("state") || "") || [], addr = tvAddr(st[1]), nonce = st[2] || "";
     history.replaceState(null, "", location.pathname);
     if (!addr || !/^[\w-]{6,64}$/.test(nonce)) return say("Algo saiu errado", "Este link não veio da TV. Escaneie o QR code da TV de novo.");
     if (q.get("error")) return say("Login cancelado", "Tudo bem. Para tentar de novo, escaneie o QR code da TV.");
@@ -60,7 +61,8 @@
     return;
   }
 
-  var s = (hash.get("s") || "").split("."), tv = tvAddr(s[0]), n = s[1] || "", ch = s[2] || "";
+  // #s=<a.b.c.d:port>.<nonce>.<challenge>
+  var s = /^([\d.]+:\d+)\.([\w-]+)\.([\w-]+)$/.exec(hash.get("s") || "") || [], tv = tvAddr(s[1]), n = s[2] || "", ch = s[3] || "";
   if (!tv || !/^[\w-]{6,64}$/.test(n) || !/^[\w-]{43,128}$/.test(ch)) {
     return say("Spotify na TV", "Abra esta página pelo QR code que aparece na TV (engrenagem, Spotify).");
   }
