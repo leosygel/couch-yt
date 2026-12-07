@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>couch-tv Spotify player</title>
+</head>
+<body>
+<script>
+// Spotify player for the couch-tv home (Samsung build). The home runs from the TV's files, so it
+// hosts Spotify's Web Playback SDK in this https page, in an iframe, and drives it by postMessage
+// (JSON strings):
+//   home -> page   {dst:"couch-sp", cmd:"token"(token)|"play"|"pause"|"toggle"|"next"|"prev"|"seek"(ms)|"volume"(v 0..1)}
+//   page -> home   {src:"couch-sp", ev:"need_token"|"ready"(device)|"not_ready"|"state"|"error"(kind, message)}
+// The page never sees a password or a long-lived key: the home hands it a one-hour token when asked.
+// Nothing is stored here and nothing is sent anywhere but Spotify.
+(function () {
+  "use strict";
+  var q = new URLSearchParams(location.search);
+  var NAME = (q.get("name") || "Couch TV").slice(0, 40);
+  var player = null, waiting = [], device = "";
+
+  function post(m) { m.src = "couch-sp"; try { parent.postMessage(JSON.stringify(m), "*"); } catch (e) {} }
+  function fail(kind) { return function (e) { post({ ev: "error", kind: kind, message: (e && e.message) || kind }); }; }
+
+  window.addEventListener("message", function (e) {
+    if (e.source !== parent) return;
+    var c = e.data;
+    if (typeof c === "string") { try { c = JSON.parse(c); } catch (x) { return; } }
+    if (!c || c.dst !== "couch-sp") return;
+    if (c.cmd === "token") { var w = waiting; waiting = []; w.forEach(function (cb) { try { cb(c.token); } catch (x) {} }); return; }
+    if (!player) return;
+    switch (c.cmd) {
+      case "play": player.resume(); break;
+      case "pause": player.pause(); break;
+      case "toggle": player.togglePlay(); break;
+      case "next": player.nextTrack(); break;
+      case "prev": player.previousTrack(); break;
+      case "seek": player.seek(Math.max(0, +c.ms || 0)); break;
+      case "volume": player.setVolume(Math.max(0, Math.min(1, +c.v))); break;
+    }
+  });
+
+  window.onSpotifyWebPlaybackSDKReady = function () {
+    player = new Spotify.Player({
+      name: NAME, volume: 1,
+      getOAuthToken: function (cb) { waiting.push(cb); post({ ev: "need_token" }); }
+    });
+    player.addListener("ready", function (d) { device = d.device_id; post({ ev: "ready", device: device }); });
+    player.addListener("not_ready", function () { post({ ev: "not_ready" }); });
+    player.addListener("initialization_error", fail("init"));       // e.g. this browser can't play protected audio
+    player.addListener("authentication_error", fail("auth"));
+    player.addListener("account_error", fail("account"));           // not Premium
+    player.addListener("playback_error", fail("playback"));
+    player.addListener("autoplay_failed", fail("autoplay"));
+    player.addListener("player_state_changed", function (s) {
+      if (!s) return post({ ev: "state", active: false });
+      var t = s.track_window && s.track_window.current_track || {};
+      var imgs = (t.album && t.album.images) || [];
+      var big = imgs.slice().sort(function (a, b) { return (b.width || 0) - (a.width || 0); })[0];
+      post({ ev: "state", active: true, paused: s.paused, pos: s.position, dur: s.duration, at: Date.now(),
+        track: { uri: t.uri || "", name: t.name || "", artists: (t.artists || []).map(function (a) { return a.name; }).join(", "),
+                 album: (t.album && t.album.name) || "", art: big ? big.url : "" } });
+    });
+    player.connect().then(function (ok) { if (!ok) post({ ev: "error", kind: "connect", message: "connect refused" }); });
+  };
+  var s = document.createElement("script");
+  s.src = "https://sdk.scdn.co/spotify-player.js";
+  s.onerror = function () { post({ ev: "error", kind: "load", message: "could not load Spotify's player" }); };
+  document.head.appendChild(s);
+  post({ ev: "loaded", eme: !!(navigator.requestMediaKeySystemAccess) });
+})();
+</script>
+</body>
+</html>
